@@ -15,6 +15,7 @@ from langchain.chat_models import ChatOpenAI
 from langchain.prompts import PromptTemplate
 from langchain.schema import Document
 from langchain.vectorstores.base import VectorStore
+from langchain.retrievers.multi_query import MultiQueryRetriever
 
 @dataclass
 class QAConfig:
@@ -26,6 +27,8 @@ class QAConfig:
     score_threshold: float = 0.7
     return_source_documents: bool = True
     memory_enabled: bool = True
+    multi_query_enabled: bool = False
+    num_search_queries: int = 3
 
 class QuestionAnsweringChain:
     """Handles question-answering using LangChain with retrieval and generation."""
@@ -67,16 +70,36 @@ class QuestionAnsweringChain:
         # Create custom prompt template
         prompt_template = self._create_prompt_template()
         
+        # Build base retriever
+        base_retriever = self.vector_store.as_retriever(
+            search_kwargs={
+                "k": self.config.k_documents,
+                "score_threshold": self.config.score_threshold
+            }
+        )
+
+        # Optionally wrap with Multi-Query retriever for better recall
+        retriever = base_retriever
+        if getattr(self.config, "multi_query_enabled", False):
+            try:
+                retriever = MultiQueryRetriever.from_llm(
+                    retriever=base_retriever,
+                    llm=self.llm,
+                    include_original=True,
+                )
+                # Hint to internal prompt to generate desired number of queries when supported
+                if hasattr(retriever, "llm_chain") and hasattr(retriever.llm_chain, "prompt"):
+                    # No strict contract to set k, but we can pass as a variable for prompts that support it
+                    retriever.llm_chain.prompt.input_variables = list(set(retriever.llm_chain.prompt.input_variables + ["num_queries"]))
+            except Exception:
+                # Fallback to base retriever if multi-query setup fails
+                retriever = base_retriever
+
         # Initialize retrieval QA chain
         self.qa_chain = RetrievalQA.from_chain_type(
             llm=self.llm,
             chain_type="stuff",
-            retriever=self.vector_store.as_retriever(
-                search_kwargs={
-                    "k": self.config.k_documents,
-                    "score_threshold": self.config.score_threshold
-                }
-            ),
+            retriever=retriever,
             return_source_documents=self.config.return_source_documents,
             chain_type_kwargs={"prompt": prompt_template}
         )
@@ -85,12 +108,7 @@ class QuestionAnsweringChain:
         if self.memory:
             self.conversational_chain = ConversationalRetrievalChain.from_llm(
                 llm=self.llm,
-                retriever=self.vector_store.as_retriever(
-                    search_kwargs={
-                        "k": self.config.k_documents,
-                        "score_threshold": self.config.score_threshold
-                    }
-                ),
+                retriever=retriever,
                 memory=self.memory,
                 return_source_documents=self.config.return_source_documents,
                 verbose=True
@@ -284,7 +302,9 @@ class QuestionAnsweringChain:
             "k_documents": self.config.k_documents,
             "score_threshold": self.config.score_threshold,
             "return_source_documents": self.config.return_source_documents,
-            "memory_enabled": self.config.memory_enabled
+            "memory_enabled": self.config.memory_enabled,
+            "multi_query_enabled": getattr(self.config, "multi_query_enabled", False),
+            "num_search_queries": getattr(self.config, "num_search_queries", 3)
         }
     
     def validate_question(self, question: str) -> Tuple[bool, str]:

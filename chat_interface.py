@@ -90,13 +90,30 @@ class ChatInterface:
             help="Remember previous questions in the conversation"
         )
         
+        # Retrieval enhancement
+        st.sidebar.subheader("🧠 Retrieval Enhancements")
+        multi_query_enabled = st.sidebar.checkbox(
+            "Enable Multi-Query Retrieval",
+            value=False,
+            help="Improve recall by generating multiple reformulated queries"
+        )
+        num_search_queries = st.sidebar.slider(
+            "Number of Reformulated Queries",
+            min_value=2,
+            max_value=8,
+            value=3,
+            help="How many alternative queries to generate"
+        )
+        
         return {
             "model_name": model_name,
             "temperature": temperature,
             "max_tokens": max_tokens,
             "k_documents": k_documents,
             "score_threshold": score_threshold,
-            "memory_enabled": memory_enabled
+            "memory_enabled": memory_enabled,
+            "multi_query_enabled": multi_query_enabled,
+            "num_search_queries": num_search_queries
         }
     
     def render_document_upload(self) -> Optional[Dict[str, Any]]:

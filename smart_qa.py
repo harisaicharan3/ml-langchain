@@ -89,7 +89,9 @@ class SmartQAAssistant:
                     max_tokens=config['max_tokens'],
                     k_documents=config['k_documents'],
                     score_threshold=config['score_threshold'],
-                    memory_enabled=config['memory_enabled']
+                    memory_enabled=config['memory_enabled'],
+                    multi_query_enabled=config.get('multi_query_enabled', False),
+                    num_search_queries=config.get('num_search_queries', 3)
                 )
                 
                 self.qa_chain = QuestionAnsweringChain(
